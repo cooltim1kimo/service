@@ -95,7 +95,7 @@ var FIXES = [
   ['other', '其他', [['夾爪', ['更換', '整形', '潤滑', '其他']], ['焊槍', ['更換', '整形', '漏水處理', '其他']], ['研磨機', ['刀片更換', '刀座更換', '其他']], ['自動更換極頭機', ['齒輪更換', '其他']], ['其他', [], 'text']]]
 ];
 // 網頁和後端共用的版本號，兩邊要一樣
-var VERSION = '2026.12.31-5';
+var VERSION = '2026.12.31-7';
 // 客戶簽名前看到的確認文字，也會印在檢修單的簽名欄
 var CONSENT = '本人已確認以上維修內容，並同意以電子方式簽署';
 var WARRANTY = ['保固期內', '已超過保固期', '其他'];
@@ -274,7 +274,7 @@ function reportHtml(d, no, logo) {
   });
   h += '<tr><td class="sc" colspan="4">三、更換料件明細、現地臨時追加服務項目</td><td class="sc ct" colspan="2">客戶簽名</td></tr>' +
     '<tr><td colspan="4">1、料件明細：' + (esc(partsText(d))) + '</td>' +
-    '<td colspan="2" rowspan="2" class="ct">' + (d.sign ? '<img src="' + d.sign + '" width="190">' + (d.consent ? '<br><span style="font-size:10px">' + CONSENT + (d.signAt ? '<br>簽名 ' + d.signAt + (d.signPhoto ? ' 已拍照' : '') : '') + '</span>' : '') : d.noSign ? '未簽名：' + esc(d.noSignReason) : '&nbsp;') + '</td></tr>' +
+    '<td colspan="2" rowspan="2" class="ct">' + (d.sign ? '<img src="' + d.sign + '" width="' + (d.signPhoto ? 110 : 190) + '">' + (d.signPhoto ? ' <img src="' + d.signPhoto + '" style="max-width:70px;max-height:80px">' : '') + (d.consent ? '<br><span style="font-size:10px">' + CONSENT + (d.signAt ? '<br>簽名 ' + d.signAt + (d.signPhoto ? ' 已拍照' : '') : '') + '</span>' : '') : d.noSign ? '未簽名：' + esc(d.noSignReason) : '&nbsp;') + '</td></tr>' +
     '<tr><td colspan="4">2、追加服務項目：' + (t(d.extra) || '無') + '</td></tr>' +
     '<tr><td colspan="6">維修人員：' + esc(d.staff.join('、')) + '</td></tr></table>';
   h += '<div class="bk"></div>' + head() + '<table class="gd">' +
@@ -321,7 +321,7 @@ async function call(action, data) {
     if (action === 'lists') return { ok: true, lists: DEMO_LISTS };
     const cases = store.get('nos', demoCases), c = normalize(data), bad = validate(c);
     if (bad.length) return { ok: false, error: bad[0][1] };
-    const no = makeNo('S{yyyyMMdd}-{##}', c.date, cases);
+    const no = makeNo('{yyyyMMdd}-{##}', c.date, cases);
     cases.push(no);
     demoCases = cases; store.set('nos', cases);
     return { ok: true, no, file: true };
@@ -401,7 +401,7 @@ const pages = {
 const overnight = () => d.start && d.end && d.end < d.start ? '完工早於起修，會記為隔天完工。' : '';
 
 // PAGE 是網頁自己的版本，只改畫面時才更新；VERSION 是和後端共用的格式版本，兩邊要一樣
-const PAGE = '2026.12.31-6';
+const PAGE = '2026.12.31-7';
 const verLine = () => `<p class="mut ver">網頁版本 ${PAGE}｜後端${!backVer ? '連線中' : backVer === VERSION ? '正常' : '版本不符'}</p>${backVer && backVer !== VERSION ? '<div class="note">網頁和後端的版本不同。請先重新整理網頁；如果還是不同，請管理者更新。</div>' : ''}`;
 function draw(msg) {
   $('mode').textContent = DEMO ? '試用版：名單是範例，資料只存在這台裝置' : '';
@@ -451,7 +451,7 @@ function pad(k) {
 /* ---------- 全螢幕簽名與拍照 ---------- */
 const signer = (() => {
   const box = $('signer'), c = $('sgPad'), cam = $('cam'), video = $('camVideo');
-  const NOTE = '<span class="full">按「確認簽名並拍照」後，會倒數 3 秒，用前鏡頭拍一張照片。照片只供本公司存查這次簽名，不會放在檢修單上；不想拍照可以選「確認簽名，不拍照」。</span><span class="brief">拍照會用前鏡頭，照片只供本公司存查，不會放在檢修單上。</span>';
+  const NOTE = '<span class="full">按「確認簽名並拍照」後，會倒數 3 秒，用前鏡頭拍一張照片。照片會印在這張檢修單上，並供本公司存查；不想拍照可以選「確認簽名，不拍照」。</span><span class="brief">拍照會用前鏡頭，照片會印在檢修單上，並供本公司存查。</span>';
   let strokes = [], w = 0, z = 1, on = false, last = 0, job = 0, stream = null;
   const say = (t, bad) => { $('sgSay').textContent = t; $('sgSay').className = bad ? 'say bad' : 'say'; };
   const note = () => { say(''); $('sgSay').innerHTML = NOTE; };
