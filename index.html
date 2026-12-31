@@ -39,6 +39,15 @@ footer{position:fixed;inset:auto 0 0;background:#fff;border-top:1px solid var(--
 dl{margin:0}dl div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}dt{color:var(--mut)}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 dialog{border:0;border-radius:12px;padding:20px;max-width:360px;width:calc(100% - 32px)}dialog::backdrop{background:#0008}
 input[type=file]{position:absolute;width:1px;height:1px;min-height:0;opacity:0}.btn{display:inline-flex;align-items:center;position:relative}
+.consent{margin:4px 0 8px;padding:10px 12px;border-left:4px solid #1d4f91;background:#eef4fb;font-size:17px;font-weight:600;line-height:1.5}
+.ver{margin:28px 0 0;font-size:13px}.signed{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px}.signed img{max-height:110px;max-width:100%;display:block}.signed .face{width:84px;border-radius:6px}.signed div{flex:1}
+#signer{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border-radius:0;padding:0;background:#fff;color:var(--ink);overflow:hidden}
+#signer[open]{display:flex;flex-direction:column}#signer .consent{margin:0;padding:8px 14px;font-size:16px}#signer .bar{display:flex;align-items:center;gap:10px;padding:6px 14px}#signer .bar span{flex:1;font-size:14px;color:var(--mut)}
+#signer .hole{flex:1;min-height:0;position:relative;border-block:1px solid var(--line)}#signer canvas{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0}
+#signer .say{margin:0;padding:6px 14px 0;font-size:13px;line-height:1.45;color:var(--mut)}#signer .say.bad{color:var(--bad);font-size:15px;font-weight:600}
+#signer .acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 12px calc(10px + env(safe-area-inset-bottom))}#signer .acts button{padding:6px 4px;line-height:1.3;min-height:56px;font-size:15px}
+#cam{position:absolute;inset:0;background:#111;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;text-align:center}#cam[hidden]{display:none}#cam video{flex:1;min-height:0;max-width:100%;transform:scaleX(-1);border-radius:8px;background:#000}#cam b{font-size:24px}
+@media (max-height:460px){#signer .consent{font-size:14px;padding:4px 14px}#signer .bar{padding:2px 14px}#signer .acts button{min-height:44px}#signer .bar button{min-height:36px;padding:2px 12px}#signer .say{padding-top:3px}}
 </style>
 </head>
 <body>
@@ -46,6 +55,14 @@ input[type=file]{position:absolute;width:1px;height:1px;min-height:0;opacity:0}.
 <main id="app"></main>
 <footer id="foot"></footer>
 <dialog id="dlg"><p id="dlgText"></p><div class="row"><button class="main" id="dlgYes">確定</button><button id="dlgNo">取消</button></div></dialog>
+<dialog id="signer" aria-label="客戶簽名">
+<p class="consent" id="sgText"></p>
+<div class="bar"><span>請在下面空白處簽名，手機橫拿比較好寫</span><button type="button" id="sgClear">清除重寫</button></div>
+<div class="hole"><canvas id="sgPad"></canvas></div>
+<p class="say" id="sgSay" role="status"></p>
+<div class="acts"><button type="button" id="sgCancel">取消簽名</button><button type="button" class="main" id="sgPhoto" aria-label="確認簽名並拍照">確認簽名<br>並拍照</button><button type="button" id="sgPlain" aria-label="確認簽名，不拍照">確認簽名<br>不拍照</button></div>
+<div id="cam" hidden><b id="camText" role="status"></b><video id="camVideo" playsinline muted autoplay></video><button type="button" id="camStop">取消拍照，回到簽名</button></div>
+</dialog>
 <script>
 /* 後端網址（Apps Script 部署後的網址） */
 var API_URL = 'https://script.google.com/macros/s/AKfycbwWlIBW4Cx3eRo1BlyS3pB9ITl2WpgLZWK2fHJc9JW5JKLXpHnrxwCqotncVWIksIs31Q/exec';
@@ -66,6 +83,10 @@ var FIXES = [
   ['mech', '機構故障', [['氣動元件', ['追加', '更換', '修改', '潤滑', '其他']], ['電控元件', ['追加', '更換', '調整', '換型', '其他']], ['線路', LINE_SUB], ['其他', [], 'text']]],
   ['other', '其他', [['夾爪', ['更換', '整形', '潤滑', '其他']], ['焊槍', ['更換', '整形', '漏水處理', '其他']], ['研磨機', ['刀片更換', '刀座更換', '其他']], ['自動更換極頭機', ['齒輪更換', '其他']], ['其他', [], 'text']]]
 ];
+// 網頁和後端共用的版本號，兩邊要一樣
+var VERSION = '2026.12.31-5';
+// 客戶簽名前看到的確認文字，也會印在檢修單的簽名欄
+var CONSENT = '本人已確認以上維修內容，並同意以電子方式簽署';
 var WARRANTY = ['保固期內', '已超過保固期', '其他'];
 var MAX_PHOTOS = 6;
 
@@ -97,6 +118,7 @@ function normalize(d) {
     });
     return out;
   }
+  var signed = d.noSign === true ? '' : img(d.sign);
   return {
     id: /^[A-Za-z0-9-]{8,64}$/.test(d.id) ? d.id : '',
     maintNo: s(d.maintNo), partNo: s(d.partNo),
@@ -107,7 +129,9 @@ function normalize(d) {
     parts: arr(d.parts).map(function (p) { p = p || {}; return { name: s(p.name), qty: s(p.qty, 20) }; }).filter(function (p) { return p.name; }).slice(0, 40),
     extra: s(d.extra, 2000), desc: s(d.desc, 4000), prevent: s(d.prevent, 4000),
     sketch: img(d.sketch), photos: arr(d.photos).map(img).filter(Boolean).slice(0, MAX_PHOTOS),
-    sign: d.noSign === true ? '' : img(d.sign), noSign: d.noSign === true, noSignReason: d.noSign === true ? s(d.noSignReason, 100) : ''
+    sign: signed, consent: !!signed && d.consent === true,
+    signAt: signed && /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(d.signAt) ? d.signAt : '', signPhoto: signed ? img(d.signPhoto) : '',
+    noSign: d.noSign === true, noSignReason: d.noSign === true ? s(d.noSignReason, 100) : ''
   };
 }
 
@@ -239,7 +263,7 @@ function reportHtml(d, no, logo) {
   });
   h += '<tr><td class="sc" colspan="4">三、更換料件明細、現地臨時追加服務項目</td><td class="sc ct" colspan="2">客戶簽名</td></tr>' +
     '<tr><td colspan="4">1、料件明細：' + (esc(partsText(d))) + '</td>' +
-    '<td colspan="2" rowspan="2" class="ct">' + (d.sign ? '<img src="' + d.sign + '" width="190">' : d.noSign ? '未簽名：' + esc(d.noSignReason) : '&nbsp;') + '</td></tr>' +
+    '<td colspan="2" rowspan="2" class="ct">' + (d.sign ? '<img src="' + d.sign + '" width="190">' + (d.consent ? '<br><span style="font-size:10px">' + CONSENT + (d.signAt ? '<br>簽名 ' + d.signAt + (d.signPhoto ? ' 已拍照' : '') : '') + '</span>' : '') : d.noSign ? '未簽名：' + esc(d.noSignReason) : '&nbsp;') + '</td></tr>' +
     '<tr><td colspan="4">2、追加服務項目：' + (t(d.extra) || '無') + '</td></tr>' +
     '<tr><td colspan="6">維修人員：' + esc(d.staff.join('、')) + '</td></tr></table>';
   h += '<div class="bk"></div>' + head() + '<table class="gd">' +
@@ -273,10 +297,10 @@ const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => 
 function blank() {
   const g = defs => Object.fromEntries(defs.map(x => [x[0], { items: {}, note: '', temp: '', parts: '' }]));
   return { id: newId(), maintNo: '', partNo: '', staff: store.get('staff', []), customer: '', contact: '', device: '', brand: '', serial: '', buyDate: '', date: today(), warranty: '', start: '', end: '',
-    faults: g(FAULTS), fixes: g(FIXES), parts: [{ name: '', qty: '' }], extra: '', desc: '', prevent: '', sketch: '', photos: [], sign: '', noSign: false, noSignReason: '' };
+    faults: g(FAULTS), fixes: g(FIXES), parts: [{ name: '', qty: '' }], extra: '', desc: '', prevent: '', sketch: '', photos: [], sign: '', consent: false, signAt: '', signPhoto: '', noSign: false, noSignReason: '' };
 }
 const DEMO_LISTS = { staff: ['王小明', '陳大文', '林志豪'], customers: ['範例精密工業', '範例汽車零件', '範例金屬'], brands: ['FANUC', 'YASKAWA', 'KUKA', 'ABB'] };
-let d = blank(), step = 1, view = 'form', errs = [], pickStaff = !d.staff.length, busy = '', result = null, signReset = false, listsRead = DEMO;
+let d = blank(), step = 1, view = 'form', errs = [], pickStaff = !d.staff.length, busy = '', result = null, signReset = '', backVer = DEMO ? VERSION : null, listsRead = DEMO;
 let lists = DEMO ? DEMO_LISTS : store.get('lists', { staff: [], customers: [], brands: [] });
 
 /* ---------- 與後端溝通 ---------- */
@@ -298,7 +322,7 @@ let demoCases = [];
 async function loadLists() {
   try {
     const r = await call('lists');
-    if (r.ok) { listsRead = true; const same = JSON.stringify(lists) === JSON.stringify(r.lists); lists = r.lists; store.set('lists', lists); if (view === 'code') { view = 'form'; draw(); } else if ((!same || !lists.staff.length) && view === 'form' && step === 1) draw(); }
+    if (r.ok) { listsRead = true; const was = backVer; backVer = r.ver || '舊版'; if (was !== backVer && view === 'form') draw(); const same = JSON.stringify(lists) === JSON.stringify(r.lists); lists = r.lists; store.set('lists', lists); if (view === 'code') { view = 'form'; draw(); } else if ((!same || !lists.staff.length) && view === 'form' && step === 1) draw(); }
     else if (r.error === 'code') { const tried = store.get('code', ''); view = 'code'; draw(tried ? '通行碼不正確，請再輸入一次。' : ''); }
     else if (view === 'code') draw(r.error);
   } catch { if (view === 'code') draw('目前連不上系統，請檢查網路後再試。'); }
@@ -308,11 +332,14 @@ async function loadLists() {
 const path = p => { const k = p.split('.'), last = k.pop(); return [k.reduce((o, x) => o[x], d), last]; };
 const get = p => { const [o, k] = path(p); return o[k]; };
 let timer;
-function saveDraft() { clearTimeout(timer); timer = setTimeout(() => store.set('draft', { d: { ...d, photos: [], hadPhotos: d.photos.length }, step }) || store.set('draft', { d: { ...d, photos: [], sketch: '', hadPhotos: d.photos.length }, step }), 400); }
+// 照片不放進瀏覽器的暫存；簽名人照片不見時，簽名也要重來
+const draftOf = () => ({ ...d, photos: [], hadPhotos: d.photos.length, signPhoto: '', hadSignPhoto: !!d.signPhoto });
+const unsign = () => { d.sign = d.signAt = d.signPhoto = ''; d.consent = false; };
+function saveDraft() { clearTimeout(timer); timer = setTimeout(() => store.set('draft', { d: draftOf(), step }) || store.set('draft', { d: { ...draftOf(), sketch: '' }, step }), 400); }
 function set(p, v) {
   const [o, k] = path(p); o[k] = v;
   // 客戶簽名後內容又被修改，簽名就要重來
-  if (!/^(sign|noSign)/.test(p) && d.sign) { d.sign = ''; signReset = true; }
+  if (!/^(sign|noSign)/.test(p) && d.sign) { unsign(); signReset = '內容在簽名後有修改'; }
   saveDraft();
 }
 /* ---------- 畫面元件 ---------- */
@@ -356,12 +383,14 @@ const pages = {
     <div class="f"><b>現場照片（最多 ${MAX_PHOTOS} 張）</b>${d.hadPhotos && !d.photos.length ? '<div class="note">網頁重新開啟過，請重新加入照片。</div>' : ''}<div class="pics">${d.photos.map((p, i) => `<div><img src="${p}" alt="現場照片 ${i + 1}">${btn('delpic|' + i, '移除')}</div>`).join('')}</div>${d.photos.length < MAX_PHOTOS ? '<label class="btn" style="margin:0">加入照片<input type="file" id="pics" accept="image/*" multiple></label>' : ''}</div>
     ${field('desc', '本案實施內容補充說明', { area: 1 })}${field('prevent', '再發防止對策或建議改善', { area: 1 })}`; },
   5: () => `<p class="mut">請客戶看過以下內容再簽名。</p><div class="paper" id="paper"></div>
-    ${signReset && !d.sign ? '<div class="note">內容在簽名後有修改，請客戶重新簽名。</div>' : ''}
-    <div class="f"><b>客戶簽名${req}</b>${d.noSign ? field('noSignReason', '無法簽名的原因', { req: 1, ph: '例如：客戶不在現場' }) : '<canvas id="pad-sign" width="700" height="260"></canvas>'}
-    <div class="row" style="margin-top:8px">${d.noSign ? '' : btn('clear|sign', '清除重簽')}${btn('nosign', d.noSign ? '改為客戶簽名' : '無法簽名', undefined)}</div></div>`
+    ${signReset && !d.sign ? `<div class="note">${signReset}，請客戶重新簽名。</div>` : ''}
+    <div class="f"><b>客戶簽名${req}</b>${d.noSign ? field('noSignReason', '無法簽名的原因', { req: 1, ph: '例如：客戶不在現場' }) : d.sign ? `<div class="signed"><div><img src="${d.sign}" alt="客戶簽名"><small class="mut">簽名時間 ${d.signAt}${d.signPhoto ? '，已拍照' : '，未拍照'}</small></div>${d.signPhoto ? `<img class="face" src="${d.signPhoto}" alt="簽名人照片">` : ''}</div>` : ''}
+    <div class="row" style="margin-top:8px">${d.noSign ? '' : btn('opensign', d.sign ? '重新簽名' : '開啟簽名', undefined, d.sign ? '' : 'main')}${btn('nosign', d.noSign ? '改為客戶簽名' : '無法簽名', undefined)}</div></div>`
 };
 const overnight = () => d.start && d.end && d.end < d.start ? '完工早於起修，會記為隔天完工。' : '';
 
+// 網頁和後端的版本要一樣，才算更新完成
+const verLine = () => `<p class="mut ver">網頁 ${VERSION}｜後端 ${backVer || '連線中'}</p>${backVer && backVer !== VERSION ? '<div class="note">網頁和後端的版本不同。請先重新整理網頁；如果還是不同，請管理者更新。</div>' : ''}`;
 function draw(msg) {
   $('mode').textContent = DEMO ? '試用版：名單是範例，資料只存在這台裝置' : '';
   const y = scrollY, f = document.activeElement, key = f && (f.id || f.dataset.a);
@@ -373,15 +402,15 @@ function draw(msg) {
     app.innerHTML = `<h2>${busy === 'fail' ? '還沒有儲存成功' : '儲存中…'}</h2>${busy === 'fail' ? `<div class="err" role="alert">${esc(msg)}</div><p>內容都還在，可以直接再送一次，不會重複建立案件。</p>` : '<p>請先不要關閉網頁。</p>'}`;
     foot = busy === 'fail' ? btn('back', '回到表單') + btn('send', '再送一次', undefined, 'main') : '';
   } else if (view === 'done') {
-    app.innerHTML = `<h2>已儲存</h2><p class="no">${esc(result.no)}</p>${result.file ? '' : '<div class="note">案件已寫入總表，但檢修單檔案還沒產生。請管理者在「售服表單設定」的選單按「補產生缺少的檢修單」。</div>'}<h3 style="margin-top:20px">寫入「聯友檢修紀錄表_${result.data.date.slice(0, 4)}」的內容</h3><dl>${Object.entries(result.row).slice(0, 23).map(([h, v]) => `<div><dt>${h}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><h3 style="margin-top:24px">檢修單內容</h3><p class="mut">存檔時會填進公司的「新版設備檢修單」Word 格式。</p><div class="paper" id="paper"></div>`;
+    app.innerHTML = `<h2>已儲存</h2><p class="no">${esc(result.no)}</p>${result.file ? '' : '<div class="note">案件已寫入總表，但檢修單檔案還沒產生。請管理者在「售服表單設定」的選單按「補產生缺少的檢修單」。</div>'}${result.lost ? '<div class="note">後端還是舊版，這張單的簽名人照片沒有存到。請管理者更新 Code.gs 並部署新版本。</div>' : ''}<h3 style="margin-top:20px">寫入「聯友檢修紀錄表_${result.data.date.slice(0, 4)}」的內容</h3><dl>${Object.entries(result.row).slice(0, 23).map(([h, v]) => `<div><dt>${h}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><h3 style="margin-top:24px">檢修單內容</h3><p class="mut">存檔時會填進公司的「新版設備檢修單」Word 格式。</p><div class="paper" id="paper"></div>`;
     foot = btn('new', '離開，填寫下一張', undefined, 'main');
   } else {
-    app.innerHTML = `<nav aria-label="步驟">${STEPS.map((s, i) => `<button type="button" data-a="go|${i + 1}" class="${step === i + 1 ? 'on' : ''}" ${step === i + 1 ? 'aria-current="step"' : ''}>${s}</button>`).join('')}</nav><h2>${STEPS[step - 1]}</h2>${errBox()}${pages[step]()}`;
+    app.innerHTML = `<nav aria-label="步驟">${STEPS.map((s, i) => `<button type="button" data-a="go|${i + 1}" class="${step === i + 1 ? 'on' : ''}" ${step === i + 1 ? 'aria-current="step"' : ''}>${s}</button>`).join('')}</nav><h2>${STEPS[step - 1]}</h2>${errBox()}${pages[step]()}${verLine()}`;
     foot = (step > 1 ? btn('go|' + (step - 1), '上一步') : btn('reset', '離開並清除')) + (step < 5 ? btn('next', '下一步', undefined, 'main') : btn('send', '送出', undefined, 'main'));
   }
   $('foot').innerHTML = foot ? `<div>${foot}</div>` : ''; $('foot').hidden = !foot;
   if ($('paper')) paper(view === 'done' ? result.data : normalize(d), view === 'done' ? result.no : '送出後產生');
-  for (const k of ['sketch', 'sign']) if ($('pad-' + k)) pad(k);
+  if ($('pad-sketch')) pad('sketch');
   if (key) { const e = $(key) || [...document.querySelectorAll('[data-a]')].find(b => b.dataset.a === key); if (e) e.focus({ preventScroll: true }); }
   scrollTo(0, y);
 }
@@ -403,22 +432,87 @@ function pad(k) {
   const white = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); };
   white(); if (d[k]) loadImg(d[k]).then(i => x.drawImage(i, 0, 0));
   const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
-  c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.lineWidth = k === 'sign' ? 5 : 4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = k === 'sign' ? '#111' : '#b3261e'; const p = at(e); x.beginPath(); x.moveTo(...p); x.lineTo(...p); x.stroke(); };
+  c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.lineWidth = 4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#b3261e'; const p = at(e); x.beginPath(); x.moveTo(...p); x.lineTo(...p); x.stroke(); };
   c.onpointermove = e => { if (on) { x.lineTo(...at(e)); x.stroke(); } };
-  c.onpointerup = c.onpointercancel = () => { if (on) { on = false; set(k, c.toDataURL(k === 'sign' ? 'image/png' : 'image/jpeg', .85)); } };
+  c.onpointerup = c.onpointercancel = () => { if (on) { on = false; set(k, c.toDataURL('image/jpeg', .85)); } };
 }
+/* ---------- 全螢幕簽名與拍照 ---------- */
+const signer = (() => {
+  const box = $('signer'), c = $('sgPad'), cam = $('cam'), video = $('camVideo');
+  const NOTE = '按「確認簽名並拍照」後，會倒數 3 秒，用前鏡頭拍一張照片。照片只供本公司存查這次簽名，不會放在檢修單上；不想拍照可以選「確認簽名，不拍照」。';
+  let strokes = [], w = 0, h = 0, on = false, job = 0, stream = null;
+  const say = (t, bad) => { $('sgSay').textContent = t; $('sgSay').className = bad ? 'say bad' : 'say'; };
+  function paint(x, k, dx, dy) {
+    x.lineWidth = 3.5 * k; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#111';
+    for (const s of strokes) { x.beginPath(); s.forEach((p, i) => x[i ? 'lineTo' : 'moveTo']((p[0] - dx) * k, (p[1] - dy) * k)); if (s.length === 1) x.lineTo((s[0][0] - dx) * k, (s[0][1] - dy) * k); x.stroke(); }
+  }
+  // 手機轉向後畫面變小時，才把已經寫的筆跡等比例縮小
+  function fit() {
+    const r = c.getBoundingClientRect(), k = devicePixelRatio || 1; if (!r.width || !r.height) return;
+    const p = strokes.flat(), s = p.length ? Math.min(1, (r.width - 6) / Math.max(...p.map(a => a[0])), (r.height - 6) / Math.max(...p.map(a => a[1]))) : 1;
+    if (s < 1) { strokes = strokes.map(a => a.map(p => [p[0] * s, p[1] * s])); }
+    w = r.width; h = r.height; c.width = w * k; c.height = h * k; paint(c.getContext('2d'), k, 0, 0);
+  }
+  const at = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  c.onpointerdown = e => { if (on) return; on = e.pointerId; try { c.setPointerCapture(on); } catch {} strokes.push([at(e)]); fit(); };
+  c.onpointermove = e => { if (on === e.pointerId) { const l = strokes[strokes.length - 1], p = at(e), x = c.getContext('2d'), k = c.width / w, q = l[l.length - 1]; l.push(p); x.beginPath(); x.moveTo(q[0] * k, q[1] * k); x.lineTo(p[0] * k, p[1] * k); x.stroke(); } };
+  c.onpointerup = c.onpointercancel = e => { if (on === e.pointerId) on = false; };
+  // 只留下有筆跡的範圍，印在檢修單上才不會太小
+  function image() {
+    const p = strokes.flat(), xs = p.map(a => a[0]), ys = p.map(a => a[1]), m = 8;
+    const x0 = Math.min(...xs) - m, y0 = Math.min(...ys) - m, ww = Math.max(...xs) + m - x0, hh = Math.max(...ys) + m - y0, k = Math.min(3, 900 / Math.max(ww, hh));
+    const o = document.createElement('canvas'); o.width = Math.round(ww * k); o.height = Math.round(hh * k);
+    const x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); paint(x, k, x0, y0); return o.toDataURL('image/png');
+  }
+  const ink = () => strokes.reduce((n, s) => n + s.reduce((t, p, i) => i ? t + Math.hypot(p[0] - s[i - 1][0], p[1] - s[i - 1][1]) : 0, 0), 0);
+  const ready = () => { if (ink() >= 60) return true; say('還沒有簽名，請先在空白處簽名。', true); return false; };
+  function off() { job++; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; cam.hidden = true; }
+  function close() { off(); if (box.open) box.close(); draw(); }
+  function done(photo) {
+    const t = new Date();
+    d.sign = image(); d.signPhoto = photo; d.signAt = today() + ' ' + nowTime() + ':' + pad2(t.getSeconds()); d.consent = true; d.noSign = false; signReset = ''; errs = [];
+    saveDraft(); close();
+  }
+  async function shoot() {
+    if (!ready()) return;
+    if (backVer && backVer !== VERSION) return say('系統還沒更新完成，目前不能存照片。請改按「確認簽名，不拍照」。', true);
+    off(); const me = job, wait = ms => new Promise(r => setTimeout(r, ms));
+    cam.hidden = false; $('camText').textContent = '請按「允許」使用相機';
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } } });
+      if (me !== job) return s.getTracks().forEach(t => t.stop());
+      stream = s; video.srcObject = s; await video.play();
+      for (let n = 3; n; n--) { $('camText').textContent = '請看鏡頭，' + n; await wait(1000); if (me !== job) return; }
+      if (!video.videoWidth || !s.active) throw Error('no picture');
+      const k = Math.min(1, 1000 / Math.max(video.videoWidth, video.videoHeight)), o = document.createElement('canvas'); o.width = Math.round(video.videoWidth * k); o.height = Math.round(video.videoHeight * k);
+      o.getContext('2d').drawImage(video, 0, 0, o.width, o.height);
+      done(o.toDataURL('image/jpeg', .8));
+    } catch (e) {
+      if (me !== job) return;
+      off(); say((e && e.name === 'NotAllowedError' ? '相機沒有獲得允許' : '相機無法使用') + '，簽名還在。請再試一次，或改按「確認簽名，不拍照」。', true);
+    }
+  }
+  $('sgText').textContent = CONSENT;
+  $('sgClear').onclick = () => { strokes = []; fit(); say(NOTE); };
+  $('sgCancel').onclick = close; box.oncancel = e => { e.preventDefault(); cam.hidden ? close() : (off(), say(NOTE)); };
+  $('sgPhoto').onclick = shoot; $('sgPlain').onclick = () => { if (ready()) done(''); };
+  $('camStop').onclick = () => { off(); say(NOTE); };
+  new ResizeObserver(() => { if (box.open && !on) fit(); }).observe(c);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && stream) { off(); say('拍照中斷了，簽名還在。請再按一次「確認簽名並拍照」。', true); } });
+  return { open() { unsign(); saveDraft(); strokes = []; w = 0; on = false; say(NOTE); box.showModal(); fit(); } };
+})();
 let yes = null;
 function ask(text, fn) { $('dlgText').textContent = text; yes = fn; $('dlg').showModal(); }
 $('dlgYes').onclick = () => { $('dlg').close(); yes && yes(); }; $('dlgNo').onclick = () => $('dlg').close();
 
-function reset() { clearTimeout(timer); store.del('draft'); d = blank(); step = 1; view = 'form'; errs = []; signReset = false; result = null; pickStaff = !d.staff.length; top0(); }
+function reset() { clearTimeout(timer); store.del('draft'); d = blank(); step = 1; view = 'form'; errs = []; signReset = ''; result = null; pickStaff = !d.staff.length; top0(); }
 async function send() {
   const data = normalize(d); errs = validate(data);
   if (errs.length) { step = errs[0][0]; errs = errs.filter(e => e[0] === step); view = 'form'; return top0(); }
   view = 'saving'; busy = ''; top0();
   let r;
   try { r = await call('save', data); } catch { r = { ok: false, error: '網路連線中斷，或系統沒有回應。' }; }
-  if (r.ok) { store.set('staff', data.staff); clearTimeout(timer); store.del('draft'); result = { no: r.no, file: r.file, data, row: caseValues(data, r.no) }; view = 'done'; return top0(); }
+  if (r.ok) { store.set('staff', data.staff); clearTimeout(timer); store.del('draft'); result = { no: r.no, file: r.file, lost: !DEMO && !!data.signPhoto && !r.ver, data, row: caseValues(data, r.no) }; view = 'done'; return top0(); }
   if (r.error === 'code') { view = 'code'; return draw('請重新輸入通行碼，表單內容會保留。'); }
   busy = 'fail'; draw(r.error);
 }
@@ -433,7 +527,8 @@ const acts = {
   delpart: i => set('parts', d.parts.length > 1 ? d.parts.filter((_, k) => k != i) : [{ name: '', qty: '' }]),
   delpic: i => set('photos', d.photos.filter((_, k) => k != i)),
   clear: k => set(k, ''),
-  nosign: () => { set('noSign', !d.noSign); if (d.noSign) set('sign', ''); }
+  nosign: () => { set('noSign', !d.noSign); if (d.noSign) unsign(); saveDraft(); },
+  opensign: () => signer.open()
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
@@ -468,7 +563,7 @@ document.addEventListener('change', async e => {
 $('logo').src = LOGO;
 const start = s => {
   const v = s && s.d ? s : store.get('draft', null);
-  if (v && v.d && v.d.id) { d = { ...blank(), ...v.d }; step = v.step || 1; pickStaff = !d.staff.length; }
+  if (v && v.d && v.d.id) { d = { ...blank(), ...v.d }; if (d.sign && (!d.signAt || d.hadSignPhoto)) { unsign(); signReset = '網頁重新開啟過'; } delete d.hadSignPhoto; step = v.step || 1; pickStaff = !d.staff.length; }
   draw(); if (!DEMO) loadLists();
 };
 window.claude?.hot?.snapshot?.(() => ({ d, step }));
