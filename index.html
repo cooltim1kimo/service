@@ -7,6 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:light;--ink:#16202c;--mut:#566476;--line:#cbd3dd;--pri:#1d4f91;--soft:#e8eff8;--bad:#b3261e;--cream:#fff2cc}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
 header{background:var(--pri);color:#fff}
@@ -47,7 +48,17 @@ input[type=file]{position:absolute;width:1px;height:1px;min-height:0;opacity:0}.
 #signer .say{margin:0;padding:6px 14px 0;font-size:13px;line-height:1.45;color:var(--mut)}#signer .say.bad{color:var(--bad);font-size:15px;font-weight:600}
 #signer .acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 12px calc(10px + env(safe-area-inset-bottom))}#signer .acts button{padding:6px 4px;line-height:1.3;min-height:56px;font-size:15px}
 #cam{position:absolute;inset:0;background:#111;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;text-align:center}#cam[hidden]{display:none}#cam video{flex:1;min-height:0;max-width:100%;transform:scaleX(-1);border-radius:8px;background:#000}#cam b{font-size:24px}
-@media (max-height:460px){#signer .consent{font-size:14px;padding:4px 14px}#signer .bar{padding:2px 14px}#signer .acts button{min-height:44px}#signer .bar button{min-height:36px;padding:2px 12px}#signer .say{padding-top:3px}}
+#signer .brief{display:none}
+/* 橫式：按鈕移到右側，把高度留給簽名 */
+@media (orientation:landscape) and (max-height:560px){
+#signer[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 116px}
+#signer .consent{font-size:14px;line-height:1.3;padding:5px 10px;display:flex;align-items:center}
+#signer .bar{display:contents}#signer .bar span,#signer .full{display:none}#signer .brief{display:inline}
+#signer .bar button{grid-area:1/2;min-height:34px;padding:2px 6px;margin:3px 8px 0;font-size:14px}
+#signer .hole{grid-area:2/1}#signer .say{grid-area:3/1;padding:2px 10px calc(3px + env(safe-area-inset-bottom));font-size:12px;line-height:1.35}#signer .say.bad{font-size:13px}
+#signer .acts{grid-area:2/2/4/3;display:flex;flex-direction:column;gap:6px;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}#signer .acts button{flex:1;min-height:36px;padding:2px;font-size:14px;line-height:1.2}
+#cam{gap:6px;padding:8px}#cam b{font-size:18px}
+}
 </style>
 </head>
 <body>
@@ -389,8 +400,9 @@ const pages = {
 };
 const overnight = () => d.start && d.end && d.end < d.start ? '完工早於起修，會記為隔天完工。' : '';
 
-// 網頁和後端的版本要一樣，才算更新完成
-const verLine = () => `<p class="mut ver">網頁 ${VERSION}｜後端 ${backVer || '連線中'}</p>${backVer && backVer !== VERSION ? '<div class="note">網頁和後端的版本不同。請先重新整理網頁；如果還是不同，請管理者更新。</div>' : ''}`;
+// PAGE 是網頁自己的版本，只改畫面時才更新；VERSION 是和後端共用的格式版本，兩邊要一樣
+const PAGE = '2026.12.31-6';
+const verLine = () => `<p class="mut ver">網頁版本 ${PAGE}｜後端${!backVer ? '連線中' : backVer === VERSION ? '正常' : '版本不符'}</p>${backVer && backVer !== VERSION ? '<div class="note">網頁和後端的版本不同。請先重新整理網頁；如果還是不同，請管理者更新。</div>' : ''}`;
 function draw(msg) {
   $('mode').textContent = DEMO ? '試用版：名單是範例，資料只存在這台裝置' : '';
   const y = scrollY, f = document.activeElement, key = f && (f.id || f.dataset.a);
@@ -439,24 +451,26 @@ function pad(k) {
 /* ---------- 全螢幕簽名與拍照 ---------- */
 const signer = (() => {
   const box = $('signer'), c = $('sgPad'), cam = $('cam'), video = $('camVideo');
-  const NOTE = '按「確認簽名並拍照」後，會倒數 3 秒，用前鏡頭拍一張照片。照片只供本公司存查這次簽名，不會放在檢修單上；不想拍照可以選「確認簽名，不拍照」。';
-  let strokes = [], w = 0, h = 0, on = false, job = 0, stream = null;
+  const NOTE = '<span class="full">按「確認簽名並拍照」後，會倒數 3 秒，用前鏡頭拍一張照片。照片只供本公司存查這次簽名，不會放在檢修單上；不想拍照可以選「確認簽名，不拍照」。</span><span class="brief">拍照會用前鏡頭，照片只供本公司存查，不會放在檢修單上。</span>';
+  let strokes = [], w = 0, z = 1, on = false, last = 0, job = 0, stream = null;
   const say = (t, bad) => { $('sgSay').textContent = t; $('sgSay').className = bad ? 'say bad' : 'say'; };
+  const note = () => { say(''); $('sgSay').innerHTML = NOTE; };
   function paint(x, k, dx, dy) {
     x.lineWidth = 3.5 * k; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#111';
     for (const s of strokes) { x.beginPath(); s.forEach((p, i) => x[i ? 'lineTo' : 'moveTo']((p[0] - dx) * k, (p[1] - dy) * k)); if (s.length === 1) x.lineTo((s[0][0] - dx) * k, (s[0][1] - dy) * k); x.stroke(); }
   }
-  // 手機轉向後畫面變小時，才把已經寫的筆跡等比例縮小
+  // 筆跡保留原本的座標；手機轉向後放不下時只縮小顯示（z），轉回來就會恢復
   function fit() {
-    const r = c.getBoundingClientRect(), k = devicePixelRatio || 1; if (!r.width || !r.height) return;
-    const p = strokes.flat(), s = p.length ? Math.min(1, (r.width - 6) / Math.max(...p.map(a => a[0])), (r.height - 6) / Math.max(...p.map(a => a[1]))) : 1;
-    if (s < 1) { strokes = strokes.map(a => a.map(p => [p[0] * s, p[1] * s])); }
-    w = r.width; h = r.height; c.width = w * k; c.height = h * k; paint(c.getContext('2d'), k, 0, 0);
+    const r = c.getBoundingClientRect(), k = devicePixelRatio || 1, p = strokes.flat(); if (!r.width || !r.height) return;
+    z = p.length ? Math.min(1, (r.width - 6) / Math.max(...p.map(a => a[0])), (r.height - 6) / Math.max(...p.map(a => a[1]))) : 1;
+    w = r.width; c.width = w * k; c.height = r.height * k; paint(c.getContext('2d'), k * z, 0, 0);
   }
-  const at = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  c.onpointerdown = e => { if (on) return; on = e.pointerId; try { c.setPointerCapture(on); } catch {} strokes.push([at(e)]); fit(); };
-  c.onpointermove = e => { if (on === e.pointerId) { const l = strokes[strokes.length - 1], p = at(e), x = c.getContext('2d'), k = c.width / w, q = l[l.length - 1]; l.push(p); x.beginPath(); x.moveTo(q[0] * k, q[1] * k); x.lineTo(p[0] * k, p[1] * k); x.stroke(); } };
-  c.onpointerup = c.onpointercancel = e => { if (on === e.pointerId) on = false; };
+  const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / z, (e.clientY - r.top) / z]; };
+  c.onpointerdown = e => { if (on) return; on = e.pointerId; try { c.setPointerCapture(on); } catch {} strokes.push([at(e)]); const x = c.getContext('2d'), k = c.width / w * z, [a, b] = strokes[strokes.length - 1][0]; x.beginPath(); x.moveTo(a * k, b * k); x.lineTo(a * k, b * k); x.stroke(); };
+  c.onpointermove = e => { if (on === e.pointerId) { const l = strokes[strokes.length - 1], p = at(e), x = c.getContext('2d'), k = c.width / w * z, q = l[l.length - 1]; l.push(p); x.beginPath(); x.moveTo(q[0] * k, q[1] * k); x.lineTo(p[0] * k, p[1] * k); x.stroke(); } };
+  c.onpointerup = c.onpointercancel = e => { if (on === e.pointerId) { on = false; last = Date.now(); } };
+  // 簽名時手掌碰到按鈕，不算按下
+  box.addEventListener('click', e => { if (on !== false || Date.now() - last < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
   // 只留下有筆跡的範圍，印在檢修單上才不會太小
   function image() {
     const p = strokes.flat(), xs = p.map(a => a[0]), ys = p.map(a => a[1]), m = 8;
@@ -493,13 +507,13 @@ const signer = (() => {
     }
   }
   $('sgText').textContent = CONSENT;
-  $('sgClear').onclick = () => { strokes = []; fit(); say(NOTE); };
-  $('sgCancel').onclick = close; box.oncancel = e => { e.preventDefault(); cam.hidden ? close() : (off(), say(NOTE)); };
+  $('sgClear').onclick = () => { strokes = []; fit(); note(); };
+  $('sgCancel').onclick = close; box.oncancel = e => { e.preventDefault(); cam.hidden ? close() : (off(), note()); };
   $('sgPhoto').onclick = shoot; $('sgPlain').onclick = () => { if (ready()) done(''); };
-  $('camStop').onclick = () => { off(); say(NOTE); };
+  $('camStop').onclick = () => { off(); note(); };
   new ResizeObserver(() => { if (box.open && !on) fit(); }).observe(c);
   document.addEventListener('visibilitychange', () => { if (document.hidden && stream) { off(); say('拍照中斷了，簽名還在。請再按一次「確認簽名並拍照」。', true); } });
-  return { open() { unsign(); saveDraft(); strokes = []; w = 0; on = false; say(NOTE); box.showModal(); fit(); } };
+  return { open() { unsign(); saveDraft(); strokes = []; on = false; note(); box.showModal(); fit(); } };
 })();
 let yes = null;
 function ask(text, fn) { $('dlgText').textContent = text; yes = fn; $('dlg').showModal(); }
