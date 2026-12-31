@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>聯友售服檢修單</title>
+<meta name="claude:search" content="設備售後服務檢修單的線上填寫表單。分五步填寫基本資料、異常狀況、維修處理、料件與補充，最後預覽檢修單並由客戶手寫簽名送出。白底藍色按鈕，適合手機使用。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light;--ink:#16202c;--mut:#566476;--line:#cbd3dd;--pri:#1d4f91;--soft:#e8eff8;--bad:#b3261e;--cream:#fff2cc}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+header{background:var(--pri);color:#fff}
+header div{max-width:760px;margin:auto;padding:12px 16px;display:flex;align-items:center;gap:12px}
+header img{width:46px;background:#fff;border-radius:6px;padding:3px}
+h1{font-size:21px;margin:0;line-height:1.25;flex:1}header small{font-size:13px;display:block;font-weight:400}
+main{max-width:760px;margin:auto;padding:16px 16px 120px}
+h2{font-size:22px;margin:18px 0 4px;line-height:1.3}h3{font-size:17px;margin:0;line-height:1.4}
+p{margin:4px 0 12px}.mut{color:var(--mut);font-size:14px}
+nav{display:flex;gap:4px}nav button{flex:1;border:0;border-bottom:4px solid var(--line);background:none;border-radius:0;font-size:14px;padding:6px 0;color:var(--mut)}
+nav button.on{border-color:var(--pri);color:var(--pri);font-weight:700}
+label,.f{display:block;margin:16px 0 0}label>b,.f>b{display:block;font-size:15px;margin-bottom:5px}
+i{font-style:normal;color:var(--bad);font-weight:400;font-size:14px;margin-left:6px}
+input,textarea{width:100%;font:inherit;color:inherit;padding:10px 12px;border:1px solid #8a97a8;border-radius:8px;background:#fff;min-height:46px}
+textarea{min-height:92px;resize:vertical}
+button,.btn{font:inherit;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid #8a97a8;background:#fff;color:var(--ink);cursor:pointer}
+button.sel{background:var(--pri);border-color:var(--pri);color:#fff}
+button.main{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}button.main:disabled{opacity:.6}
+button:focus-visible,input:focus-visible,textarea:focus-visible,.btn:focus-within{outline:3px solid #f0a202;outline-offset:1px}
+.row{display:flex;flex-wrap:wrap;gap:8px}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.g{border-top:2px solid var(--line);margin-top:20px;padding-top:12px}
+.it{margin-top:8px}.it>button{width:100%;text-align:left}.sub{padding:8px 0 6px 16px}.sub .row+input{margin-top:8px}
+.part{display:grid;grid-template-columns:minmax(0,1fr) 84px 44px;gap:8px;margin-top:8px}.part button{padding:0}
+canvas{display:block;width:100%;border:1px solid #8a97a8;border-radius:8px;background:#fff;touch-action:none}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}.pics img{width:100%;height:110px;object-fit:cover;border-radius:6px;display:block}.pics button{width:100%;margin-top:4px}
+.err{background:#fdeceb;color:var(--bad);border-radius:8px;padding:10px 14px;margin:14px 0}.err ul{margin:0;padding-left:20px}
+.note{background:var(--cream);border-radius:8px;padding:10px 14px;margin:12px 0}
+footer{position:fixed;inset:auto 0 0;background:#fff;border-top:1px solid var(--line)}footer div{max-width:760px;margin:auto;padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px}footer button{flex:1}
+.paper{border:1px solid var(--line);overflow:hidden;margin:10px 0}.no{font-size:36px;font-weight:700;color:var(--pri);margin:4px 0}
+dl{margin:0}dl div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}dt{color:var(--mut)}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+dialog{border:0;border-radius:12px;padding:20px;max-width:360px;width:calc(100% - 32px)}dialog::backdrop{background:#0008}
+input[type=file]{position:absolute;width:1px;height:1px;min-height:0;opacity:0}.btn{display:inline-flex;align-items:center;position:relative}
+</style>
+</head>
+<body>
+<header><div><img id="logo" alt="聯友自動化"><h1>設備檢修紀錄單<small id="mode"></small></h1></div></header>
+<main id="app"></main>
+<footer id="foot"></footer>
+<dialog id="dlg"><p id="dlgText"></p><div class="row"><button class="main" id="dlgYes">確定</button><button id="dlgNo">取消</button></div></dialog>
+<script>
+/* 後端網址（Apps Script 部署後的網址） */
+var API_URL = 'https://script.google.com/macros/s/AKfycbwWlIBW4Cx3eRo1BlyS3pB9ITl2WpgLZWK2fHJc9JW5JKLXpHnrxwCqotncVWIksIs31Q/exec';
+</script>
+<script>
+/* ===== 表單定義與共用規則（網頁與後端使用同一份內容） ===== */
+// 每個項目：[名稱, [細項], 'code' 表示要填異常碼 / 'text' 表示要填說明]
+var FAULTS = [
+  ['arm', '手臂系統', [['手臂本體異常', [], 'code'], ['控制器異常', ['異音', '斷線', '其他']], ['減速機異常', ['卡死', '漏油', '其他']], ['示教器異常', ['螢幕損壞', '斷線', '其他']], ['馬達異常', ['異音', '卡死', '漏油', '其他']], ['其他', [], 'text']]],
+  ['elec', '電控系統', [['PLC 異常', [], 'code'], ['元件異常', ['磁簧', '光閘', '光電', '其他']], ['程序條件異常', ['條件被修改', '其他']], ['線路異常', ['斷線', '破損', '其他']], ['系統盤異常', ['元件燒毀', '其他']], ['其他', [], 'text']]],
+  ['mech', '機構設備', [['走型裝置異常', ['異音', '卡死', '其他']], ['夾爪異常', ['干涉', '卡死', '其他']], ['輸送機異常', ['異音', '卡死', '其他']], ['汽缸異常', ['干涉', '卡死', '其他']], ['轉台異常', ['異音', '卡死', '其他']], ['其他', [], 'text']]],
+  ['other', '其他', [['焊槍異常', ['撞槍', '漏水', '其他']], ['焊機異常', [], 'code'], ['自動更換極頭機異常', ['無動作', '其他']], ['其他', [], 'text'], ['研磨機異常', ['無動作', '刀座損傷', '刀片損傷', '其他']]]]
+];
+var LINE_SUB = ['更換', '修補', '修改', '抽換', '其他'];
+var FIXES = [
+  ['arm', '手臂故障', [['程式', ['追加', '修改', '除錯', '修復', '其他']], ['硬體', ['更換', '調整', '整復', '修補', '其他']], ['線路', LINE_SUB], ['其他', [], 'text']]],
+  ['elec', '電控故障', [['程式', ['追加', '修改', '除錯', '修復', '其他']], ['硬體', ['更換', '調整', '整復', '修補', '其他']], ['線路', LINE_SUB], ['其他', [], 'text']]],
+  ['mech', '機構故障', [['氣動元件', ['追加', '更換', '修改', '潤滑', '其他']], ['電控元件', ['追加', '更換', '調整', '換型', '其他']], ['線路', LINE_SUB], ['其他', [], 'text']]],
+  ['other', '其他', [['夾爪', ['更換', '整形', '潤滑', '其他']], ['焊槍', ['更換', '整形', '漏水處理', '其他']], ['研磨機', ['刀片更換', '刀座更換', '其他']], ['自動更換極頭機', ['齒輪更換', '其他']], ['其他', [], 'text']]]
+];
+var WARRANTY = ['保固期內', '已超過保固期', '其他'];
+var MAX_PHOTOS = 6;
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+// 只留下認得的欄位，並限制長度；網頁送來的內容一律先經過這裡
+function normalize(d) {
+  d = d || {};
+  function s(v, n) { return typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, n || 100) : ''; }
+  function pick(v, list) { return list.indexOf(v) >= 0 ? v : ''; }
+  function img(v) { return typeof v === 'string' && v.length < 3000000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(v) ? v : ''; }
+  function arr(v) { return Array.isArray(v) ? v : []; }
+  function date(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v)) ? v : ''; }
+  function time(v) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : ''; }
+  function groups(defs, src, fix) {
+    var out = {};
+    defs.forEach(function (g) {
+      var a = (src || {})[g[0]] || {}, o = { items: {}, note: s(a.note, 500) };
+      g[2].forEach(function (it, i) {
+        var x = (a.items || {})[i];
+        if (x && x.on) o.items[i] = { on: true, sub: arr(x.sub).filter(function (v) { return it[1].indexOf(v) >= 0; }), text: it[2] ? s(x.text, 200) : '' };
+      });
+      if (fix) { o.temp = pick(a.temp, ['無', '有']); o.parts = pick(a.parts, ['無', '有']); }
+      out[g[0]] = o;
+    });
+    return out;
+  }
+  return {
+    id: /^[A-Za-z0-9-]{8,64}$/.test(d.id) ? d.id : '',
+    maintNo: s(d.maintNo), partNo: s(d.partNo),
+    staff: arr(d.staff).map(function (v) { return s(v, 30); }).filter(Boolean).slice(0, 10),
+    customer: s(d.customer), contact: s(d.contact, 30), device: s(d.device), brand: s(d.brand), serial: s(d.serial),
+    buyDate: date(d.buyDate), date: date(d.date), warranty: pick(d.warranty, WARRANTY), start: time(d.start), end: time(d.end),
+    faults: groups(FAULTS, d.faults), fixes: groups(FIXES, d.fixes, true),
+    parts: arr(d.parts).map(function (p) { p = p || {}; return { name: s(p.name), qty: s(p.qty, 20) }; }).filter(function (p) { return p.name; }).slice(0, 40),
+    extra: s(d.extra, 2000), desc: s(d.desc, 4000), prevent: s(d.prevent, 4000),
+    sketch: img(d.sketch), photos: arr(d.photos).map(img).filter(Boolean).slice(0, MAX_PHOTOS),
+    sign: d.noSign === true ? '' : img(d.sign), noSign: d.noSign === true, noSignReason: d.noSign === true ? s(d.noSignReason, 100) : ''
+  };
+}
+
+function hasItems(g) { return Object.keys(g.items).length > 0; }
+function anyFix(d, key) { return FIXES.some(function (g) { return hasItems(d.fixes[g[0]]) && d.fixes[g[0]][key] === '有'; }); }
+
+// 回傳 [步驟, 訊息]；沒有問題時是空陣列
+function validate(d) {
+  var e = [];
+  function need(v, step, name) { if (!v) e.push([step, name]); }
+  need(d.staff.length, 1, '請選擇維修人員');
+  need(d.customer, 1, '請填寫客戶');
+  need(d.device, 1, '請填寫設備名稱');
+  need(d.serial, 1, '請填寫序號／機號，找不到時填「無」');
+  need(d.date, 1, '請選擇維修日期');
+  need(d.warranty, 1, '請選擇保固期間');
+  need(d.start, 1, '請填寫起修時間');
+  need(d.end, 1, '請填寫完工時間');
+  need(FAULTS.some(function (g) { return hasItems(d.faults[g[0]]); }), 2, '請至少勾選一項異常狀況');
+  need(FIXES.some(function (g) { return hasItems(d.fixes[g[0]]); }), 3, '請至少勾選一項維修處理');
+  FIXES.forEach(function (g) {
+    var a = d.fixes[g[0]];
+    if (!hasItems(a)) return;
+    need(a.temp, 3, g[1] + '：請選擇有無臨時檢修項目');
+    need(a.parts, 3, g[1] + '：請選擇有無更換料件');
+  });
+  if (anyFix(d, 'parts')) need(d.parts.length, 4, '已選「有更換料件」，請填寫料件明細');
+  if (anyFix(d, 'temp')) need(d.extra, 4, '已選「有臨時檢修項目」，請填寫追加服務項目');
+  if (d.noSign) need(d.noSignReason, 5, '請填寫無法簽名的原因');
+  else need(d.sign, 5, '請客戶簽名，或選擇「無法簽名」');
+  return e;
+}
+
+function summary(defs, src) {
+  return defs.filter(function (g) { return hasItems(src[g[0]]); }).map(function (g) {
+    var a = src[g[0]];
+    return g[1] + '：' + g[2].map(function (it, i) {
+      var x = a.items[i];
+      if (!x) return '';
+      var more = x.sub.concat(x.text ? [(it[2] === 'code' ? '異常碼 ' : '') + x.text] : []);
+      return it[0] + (more.length ? '（' + more.join('、') + '）' : '');
+    }).filter(Boolean).join('、') + (a.note ? '；備註：' + a.note : '');
+  }).join('\n');
+}
+
+// 工時（小時）；完工早於起修視為隔天完工
+function workHours(d) {
+  function m(t) { return +t.slice(0, 2) * 60 + +t.slice(3); }
+  return Math.round((m(d.end) - m(d.start) + 1440) % 1440 / 6) / 10;
+}
+
+function partsText(d) { return d.parts.map(function (p) { return p.name + (p.qty ? ' ×' + p.qty : ''); }).join('、') || '無'; }
+
+// 總表的內容，依「檢修紀錄」分頁的欄位名稱對應；最後三項在總表加上同名欄位才會寫入
+function caseValues(d, no) {
+  var sys = FAULTS.filter(function (g) { return hasItems(d.faults[g[0]]); }).map(function (g) { return g[1]; });
+  return {
+    '售服單號': no, '保養維修單號': d.maintNo, '料件請購單號': d.partNo, '客戶': d.customer, '聯絡人': d.contact, '設備名稱': d.device,
+    '廠牌／型號': d.brand, '序號／機號': d.serial, '購置日期': d.buyDate, '維修日期': d.date, '保固狀態': d.warranty, '起修時間': d.start, '完工時間': d.end, '維修人員': d.staff.join('、'),
+    '故障系統': sys.join('、'), '異常項目與內容': summary(FAULTS, d.faults), '檢修處理方式': summary(FIXES, d.fixes),
+    '臨時檢修／換料': '臨時檢修：' + (anyFix(d, 'temp') ? '有' : '無') + '；換料：' + (anyFix(d, 'parts') ? '有' : '無'),
+    '材料明細': partsText(d), '追加服務項目': d.extra || '無', '位置簡圖或標示': d.sketch ? '見檢修單' : '無',
+    '本案實施內容補充說明': d.desc, '再發防止／建議改善': d.prevent,
+    '維修工時': workHours(d), '客戶簽名': d.sign ? '已簽' : '未簽：' + d.noSignReason, '現場照片': d.photos.length + ' 張'
+  };
+}
+
+// 單號格式：{yyyyMMdd} 之類換成日期，{##} 換成流水號；used 是已經用過的單號
+function makeNo(format, date, used) {
+  var p = date.split('-');
+  var f = format.replace(/\{([yMd]+)\}/g, function (_, t) {
+    return t.replace(/yyyy/g, p[0]).replace(/yy/g, p[0].slice(2)).replace(/MM/g, p[1]).replace(/dd/g, p[2]);
+  });
+  var m = /\{(#+)\}/.exec(f);
+  if (!m) { f += '-{##}'; m = /\{(#+)\}/.exec(f); }
+  var a = f.slice(0, m.index), b = f.slice(m.index + m[0].length), max = 0;
+  used.forEach(function (u) {
+    u = String(u);
+    if (u.length > a.length + b.length && u.slice(0, a.length) === a && u.slice(u.length - b.length) === b) {
+      var n = u.slice(a.length, u.length - b.length);
+      if (/^\d+$/.test(n)) max = Math.max(max, +n);
+    }
+  });
+  var n = String(max + 1);
+  while (n.length < m[1].length) n = '0' + n;
+  return a + n + b;
+}
+// 檢修單版面，比照公司原本的「設備檢修紀錄單」
+function reportHtml(d, no, logo) {
+  function box(on) { return on ? '■ ' : '□ '; }
+  function t(s) { return esc(s).replace(/\n/g, '<br>'); }
+  function item(it, x) {
+    var h = box(x) + esc(it[0]);
+    if (it[1].length) h += '（' + it[1].map(function (v) { return x && x.sub.indexOf(v) >= 0 ? '<b class="on">' + esc(v) + '</b>' : esc(v); }).join('、') + '）';
+    if (it[2] === 'code') h += '（異常碼：' + (x && x.text ? '<b class="on">' + esc(x.text) + '</b>' : '＿＿＿') + '）';
+    if (it[2] === 'text' && x && x.text) h += '：<b class="on">' + esc(x.text) + '</b>';
+    return h;
+  }
+  function dt(v) { var p = v.split('-'); return v ? p[0] + ' 年 ' + p[1] + ' 月 ' + p[2] + ' 日' : ''; }
+  function head() {
+    return '<table class="hd"><tr><td class="lg">' + (logo ? '<img src="' + logo + '" width="50">' : '') + '</td><td class="tt">LINK YOU 聯友自動化有限公司_設備檢修紀錄單</td></tr></table>' +
+      '<table class="no"><tr><td>■ 售服單號：<b>' + esc(no) + '</b></td><td>' + box(d.maintNo) + '保養維修單號：' + esc(d.maintNo) + '</td><td>' + box(d.partNo) + '料件請購單號：' + esc(d.partNo) + '</td></tr></table>';
+  }
+  function info(a, b, c, e) { return '<tr><td class="lb">' + a + '</td><td colspan="2">' + b + '</td><td class="lb">' + c + '</td><td colspan="2">' + e + '</td></tr>'; }
+  var h = '<style>.rp{font-family:"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif;font-size:11px;line-height:1.4;color:#000;background:#fff}' +
+    '.rp table{width:100%;border-collapse:collapse;table-layout:fixed}.rp tr{page-break-inside:avoid}.rp td{font-size:11px;line-height:1.4;vertical-align:top;word-wrap:break-word}' +
+    '.rp .hd td{vertical-align:middle;border-bottom:3px solid #843c0c;padding:2px}.rp .hd .lg{width:70px}.rp .hd .tt{font-size:19px}' +
+    '.rp .no td{padding:7px 2px}.rp .gd td{border:1px solid #000;padding:3px 5px}.rp .gd .lb{background:#e2efd9;width:76px;text-align:center}' +
+    '.rp .gd .sc{background:#fff2cc;font-size:13px}.rp .gd .ct{text-align:center;vertical-align:middle}.rp .on{color:#1d4f91;text-decoration:underline}' +
+    '.rp .bk{page-break-before:always}.rp .ph td{text-align:center;padding:6px}</style><div class="rp">';
+  h += head() + '<table class="gd"><colgroup><col style="width:12%"><col style="width:21%"><col style="width:17%"><col style="width:12%"><col style="width:16%"><col style="width:22%"></colgroup>' +
+    info('客戶', esc(d.customer), '購置日期', dt(d.buyDate)) +
+    info('聯絡人', esc(d.contact), '維修日期', dt(d.date)) +
+    info('設備名稱', esc(d.device), '保固期間', WARRANTY.map(function (w) { return box(d.warranty === w) + w; }).join(' ')) +
+    info('廠牌/型號', esc(d.brand), '起修時間', esc(d.start)) +
+    info('序號/機號', esc(d.serial), '完工時間', esc(d.end) + (d.end && d.start && d.end < d.start ? '（隔天）' : '')) +
+    '<tr><td class="sc" colspan="6">一、異常狀況簡述</td></tr>';
+  FAULTS.forEach(function (g) {
+    var a = d.faults[g[0]];
+    h += '<tr><td class="ct">' + g[1] + '</td>' + [0, 1].map(function (k) {
+      return '<td colspan="2" style="border-' + (k ? 'left' : 'right') + ':0">' + g[2].map(function (it, i) { return i % 2 === k ? item(it, a.items[i]) : ''; }).filter(Boolean).join('<br>') + '</td>';
+    }).join('') + '<td>備註：' + t(a.note) + '</td></tr>';
+  });
+  h += '<tr><td class="sc" colspan="6">二、維修處理記錄</td></tr>';
+  FIXES.forEach(function (g) {
+    var a = d.fixes[g[0]], on = hasItems(a);
+    h += '<tr><td class="ct">' + box(on) + g[1] + '</td><td colspan="3">' + g[2].map(function (it, i) { return item(it, a.items[i]); }).join('<br>') + '</td><td>' +
+      box(on && a.temp === '無') + '無臨時檢修項目。<br>' + box(on && a.temp === '有') + '有臨時檢修項目。<br>' + box(on && a.parts === '無') + '無更換料件。<br>' + box(on && a.parts === '有') + '有更換料件。</td><td>備註：' + t(a.note) + '</td></tr>';
+  });
+  h += '<tr><td class="sc" colspan="4">三、更換料件明細、現地臨時追加服務項目</td><td class="sc ct" colspan="2">客戶簽名</td></tr>' +
+    '<tr><td colspan="4">1、料件明細：' + (esc(partsText(d))) + '</td>' +
+    '<td colspan="2" rowspan="2" class="ct">' + (d.sign ? '<img src="' + d.sign + '" width="190">' : d.noSign ? '未簽名：' + esc(d.noSignReason) : '&nbsp;') + '</td></tr>' +
+    '<tr><td colspan="4">2、追加服務項目：' + (t(d.extra) || '無') + '</td></tr>' +
+    '<tr><td colspan="6">維修人員：' + esc(d.staff.join('、')) + '</td></tr></table>';
+  h += '<div class="bk"></div>' + head() + '<table class="gd">' +
+    '<tr><td class="sc ct">位置簡圖或標示</td></tr><tr><td class="ct" height="200">' + (d.sketch ? '<img src="' + d.sketch + '" width="420">' : '&nbsp;') + '</td></tr>' +
+    '<tr><td class="sc ct">本案實施內容補充說明</td></tr><tr><td height="220">' + (t(d.desc) || '&nbsp;') + '</td></tr>' +
+    '<tr><td class="sc ct">再發防止對策或建議改善</td></tr><tr><td height="200">' + (t(d.prevent) || '&nbsp;') + '</td></tr></table>';
+  if (d.photos.length) {
+    h += '<div class="bk"></div>' + head() + '<table class="gd ph"><tr><td class="sc ct" colspan="2">現場照片</td></tr>';
+    for (var i = 0; i < d.photos.length; i += 2) {
+      h += '<tr>' + [0, 1].map(function (k) { var p = d.photos[i + k]; return '<td>' + (p ? '<img src="' + p + '" width="280">' : '&nbsp;') + '</td>'; }).join('') + '</tr>';
+    }
+    h += '</table>';
+  }
+  return h + '</div>';
+}
+</script>
+<script>
+{
+var LOGO = 'data:image/png;base64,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';
+const DEMO = !API_URL, $ = i => document.getElementById(i), app = $('app');
+const STEPS = ['基本資料', '異常狀況', '維修處理', '料件補充', '簽名送出'];
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('sf_' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('sf_' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem('sf_' + k); } catch {} }
+};
+const pad2 = n => String(n).padStart(2, '0');
+const today = () => { const t = new Date(); return t.getFullYear() + '-' + pad2(t.getMonth() + 1) + '-' + pad2(t.getDate()); };
+const nowTime = () => { const t = new Date(); return pad2(t.getHours()) + ':' + pad2(t.getMinutes()); };
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+function blank() {
+  const g = defs => Object.fromEntries(defs.map(x => [x[0], { items: {}, note: '', temp: '', parts: '' }]));
+  return { id: newId(), maintNo: '', partNo: '', staff: store.get('staff', []), customer: '', contact: '', device: '', brand: '', serial: '', buyDate: '', date: today(), warranty: '', start: '', end: '',
+    faults: g(FAULTS), fixes: g(FIXES), parts: [{ name: '', qty: '' }], extra: '', desc: '', prevent: '', sketch: '', photos: [], sign: '', noSign: false, noSignReason: '' };
+}
+const DEMO_LISTS = { staff: ['王小明', '陳大文', '林志豪'], customers: ['範例精密工業', '範例汽車零件', '範例金屬'], brands: ['FANUC', 'YASKAWA', 'KUKA', 'ABB'] };
+let d = blank(), step = 1, view = 'form', errs = [], pickStaff = !d.staff.length, busy = '', result = null, signReset = false, listsRead = DEMO;
+let lists = DEMO ? DEMO_LISTS : store.get('lists', { staff: [], customers: [], brands: [] });
+
+/* ---------- 與後端溝通 ---------- */
+async function call(action, data) {
+  if (DEMO) {
+    await new Promise(r => setTimeout(r, 500));
+    if (action === 'lists') return { ok: true, lists: DEMO_LISTS };
+    const cases = store.get('nos', demoCases), c = normalize(data), bad = validate(c);
+    if (bad.length) return { ok: false, error: bad[0][1] };
+    const no = makeNo('S{yyyyMMdd}-{##}', c.date, cases);
+    cases.push(no);
+    demoCases = cases; store.set('nos', cases);
+    return { ok: true, no, file: true };
+  }
+  const r = await fetch(API_URL, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, data, code: store.get('code', '') }) });
+  return r.json();
+}
+let demoCases = [];
+async function loadLists() {
+  try {
+    const r = await call('lists');
+    if (r.ok) { listsRead = true; const same = JSON.stringify(lists) === JSON.stringify(r.lists); lists = r.lists; store.set('lists', lists); if (view === 'code') { view = 'form'; draw(); } else if ((!same || !lists.staff.length) && view === 'form' && step === 1) draw(); }
+    else if (r.error === 'code') { const tried = store.get('code', ''); view = 'code'; draw(tried ? '通行碼不正確，請再輸入一次。' : ''); }
+    else if (view === 'code') draw(r.error);
+  } catch { if (view === 'code') draw('目前連不上系統，請檢查網路後再試。'); }
+}
+
+/* ---------- 狀態 ---------- */
+const path = p => { const k = p.split('.'), last = k.pop(); return [k.reduce((o, x) => o[x], d), last]; };
+const get = p => { const [o, k] = path(p); return o[k]; };
+let timer;
+function saveDraft() { clearTimeout(timer); timer = setTimeout(() => store.set('draft', { d: { ...d, photos: [], hadPhotos: d.photos.length }, step }) || store.set('draft', { d: { ...d, photos: [], sketch: '', hadPhotos: d.photos.length }, step }), 400); }
+function set(p, v) {
+  const [o, k] = path(p); o[k] = v;
+  // 客戶簽名後內容又被修改，簽名就要重來
+  if (!/^(sign|noSign)/.test(p) && d.sign) { d.sign = ''; signReset = true; }
+  saveDraft();
+}
+/* ---------- 畫面元件 ---------- */
+const req = '<i>必填</i>';
+const field = (p, name, o = {}) => `<label><b>${name}${o.req ? req : ''}</b>${o.area ? `<textarea id="${p}" data-p="${p}">${esc(get(p))}</textarea>` : `<input id="${p}" data-p="${p}" type="${o.type || 'text'}" value="${esc(get(p))}" ${o.ph ? `placeholder="${o.ph}"` : ''} autocomplete="off">`}</label>`;
+const btn = (act, text, on, cls = '') => `<button type="button" data-a="${esc(act)}" class="${cls}${on ? ' sel' : ''}" ${on === undefined ? '' : `aria-pressed="${!!on}"`}>${text}</button>`;
+const choice = (p, name, list, r) => `<div class="f"><b>${name}${r ? req : ''}</b><div class="row">${list.map(v => btn('set|' + p + '|' + v, esc(v), get(p) === v)).join('')}</div></div>`;
+const suggest = (p, list) => { const q = get(p).trim().toLowerCase(); const m = list.filter(v => v !== get(p) && v.toLowerCase().includes(q)).slice(0, 8); return `<div class="row" id="sg-${p}" style="margin-top:8px">${m.map(v => btn('set|' + p + '|' + v, esc(v))).join('')}</div>`; };
+function group(kind, defs) {
+  return defs.map(g => {
+    const base = kind + '.' + g[0], a = d[kind][g[0]], used = Object.values(a.items).some(x => x.on);
+    return `<section class="g"><h3>${g[1]}</h3>${g[2].map((it, i) => {
+      const x = a.items[i], on = x && x.on, k = base + '.items.' + i;
+      return `<div class="it">${btn('item|' + base + '|' + i, (on ? '✓ ' : '') + it[0], !!on)}${on && (it[1].length || it[2]) ? `<div class="sub">${it[1].length ? `<div class="row">${it[1].map(v => btn('sub|' + k + '|' + v, v, x.sub.includes(v))).join('')}</div>` : ''}${it[2] ? `<input id="${k}.text" data-p="${k}.text" value="${esc(x.text)}" aria-label="${it[0]}" placeholder="${it[2] === 'code' ? '異常碼' : '請說明'}">` : ''}</div>` : ''}</div>`;
+    }).join('')}${used ? (kind === 'fixes' ? choice(base + '.temp', '臨時檢修項目', ['無', '有'], 1) + choice(base + '.parts', '更換料件', ['無', '有'], 1) : '') + field(base + '.note', '備註') : ''}</section>`;
+  }).join('');
+}
+const errBox = () => errs.length ? `<div class="err" role="alert"><ul>${errs.map(e => `<li>${esc(e[1])}</li>`).join('')}</ul></div>` : '';
+const pages = {
+  1: () => `<div class="f"><b>維修人員${req}</b>${pickStaff || !d.staff.length
+      ? `<div class="row">${lists.staff.map(v => btn('staff|' + v, esc(v), d.staff.includes(v))).join('') || `<span class="mut">${listsRead ? '「聯友人員清單」分頁沒有可選的姓名，請通知管理者。' : '名單讀取中…'}</span>`}</div>${d.staff.length ? `<div class="row" style="margin-top:8px">${btn('staffok', '選好了')}</div>` : ''}<span class="mut">可以選兩位以上，下次會自動帶入。</span>`
+      : `<div class="row" style="align-items:center"><b>${esc(d.staff.join('、'))}</b>${btn('staffchg', '更換')}</div>`}</div>
+    ${field('customer', '客戶', { req: 1, ph: '輸入或點選' })}${suggest('customer', lists.customers)}
+    ${field('contact', '聯絡人', { ph: '只填姓名' })}
+    ${field('device', '設備名稱', { req: 1 })}
+    ${field('brand', '廠牌／型號', { ph: '例如 FANUC R-2000iC' })}${suggest('brand', lists.brands)}
+    ${field('serial', '序號／機號', { req: 1, ph: '找不到銘牌時填「無」' })}
+    ${choice('warranty', '保固期間', WARRANTY, 1)}
+    <div class="two">${field('date', '維修日期', { type: 'date', req: 1 })}${field('buyDate', '購置日期', { type: 'date' })}
+    <div>${field('start', '起修時間', { type: 'time', req: 1 })}<div style="margin-top:6px">${btn('now|start', '填入現在')}</div></div>
+    <div>${field('end', '完工時間', { type: 'time', req: 1 })}<div style="margin-top:6px">${btn('now|end', '填入現在')}</div></div></div>
+    <p class="mut" id="overnight">${overnight()}</p>
+    <div class="two">${field('maintNo', '保養維修單號')}${field('partNo', '料件請購單號')}</div>
+    <p class="mut">售服單號在送出後自動產生。</p>`,
+  2: () => `<p class="mut">點選有異常的項目，至少一項。</p>${group('faults', FAULTS)}`,
+  3: () => `<p class="mut">點選這次做的處理，至少一項。現場臨時追加的檢修也要記錄。</p>${group('fixes', FIXES)}`,
+  4: () => { const c = normalize(d), np = anyFix(c, 'parts'), nt = anyFix(c, 'temp'); return `
+    <div class="f"><b>料件明細${np ? req : ''}</b>${d.parts.map((_, i) => `<div class="part"><input id="parts.${i}.name" data-p="parts.${i}.name" value="${esc(d.parts[i].name)}" placeholder="品名或規格" aria-label="品名"><input id="parts.${i}.qty" data-p="parts.${i}.qty" value="${esc(d.parts[i].qty)}" placeholder="數量" inputmode="numeric" aria-label="數量">${btn('delpart|' + i, '✕')}</div>`).join('')}<div style="margin-top:8px">${btn('addpart', '＋ 增加一列')}</div></div>
+    ${field('extra', '追加服務項目', { area: 1, req: nt })}
+    <div class="f"><b>位置簡圖或標示</b><canvas id="pad-sketch" width="800" height="450"></canvas><div class="row" style="margin-top:8px">${btn('clear|sketch', '清除重畫')}<label class="btn" style="margin:0">放入圖片當底圖<input type="file" id="bg" accept="image/*"></label></div></div>
+    <div class="f"><b>現場照片（最多 ${MAX_PHOTOS} 張）</b>${d.hadPhotos && !d.photos.length ? '<div class="note">網頁重新開啟過，請重新加入照片。</div>' : ''}<div class="pics">${d.photos.map((p, i) => `<div><img src="${p}" alt="現場照片 ${i + 1}">${btn('delpic|' + i, '移除')}</div>`).join('')}</div>${d.photos.length < MAX_PHOTOS ? '<label class="btn" style="margin:0">加入照片<input type="file" id="pics" accept="image/*" multiple></label>' : ''}</div>
+    ${field('desc', '本案實施內容補充說明', { area: 1 })}${field('prevent', '再發防止對策或建議改善', { area: 1 })}`; },
+  5: () => `<p class="mut">請客戶看過以下內容再簽名。</p><div class="paper" id="paper"></div>
+    ${signReset && !d.sign ? '<div class="note">內容在簽名後有修改，請客戶重新簽名。</div>' : ''}
+    <div class="f"><b>客戶簽名${req}</b>${d.noSign ? field('noSignReason', '無法簽名的原因', { req: 1, ph: '例如：客戶不在現場' }) : '<canvas id="pad-sign" width="700" height="260"></canvas>'}
+    <div class="row" style="margin-top:8px">${d.noSign ? '' : btn('clear|sign', '清除重簽')}${btn('nosign', d.noSign ? '改為客戶簽名' : '無法簽名', undefined)}</div></div>`
+};
+const overnight = () => d.start && d.end && d.end < d.start ? '完工早於起修，會記為隔天完工。' : '';
+
+function draw(msg) {
+  $('mode').textContent = DEMO ? '試用版：名單是範例，資料只存在這台裝置' : '';
+  const y = scrollY, f = document.activeElement, key = f && (f.id || f.dataset.a);
+  let foot = '';
+  if (view === 'code') {
+    app.innerHTML = `<h2>請輸入通行碼</h2><p>輸入一次後，這台裝置會記住。</p>${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ''}<label><b>通行碼</b><input id="code" inputmode="numeric" autocomplete="off"></label>`;
+    foot = btn('code', '進入', undefined, 'main');
+  } else if (view === 'saving') {
+    app.innerHTML = `<h2>${busy === 'fail' ? '還沒有儲存成功' : '儲存中…'}</h2>${busy === 'fail' ? `<div class="err" role="alert">${esc(msg)}</div><p>內容都還在，可以直接再送一次，不會重複建立案件。</p>` : '<p>請先不要關閉網頁。</p>'}`;
+    foot = busy === 'fail' ? btn('back', '回到表單') + btn('send', '再送一次', undefined, 'main') : '';
+  } else if (view === 'done') {
+    app.innerHTML = `<h2>已儲存</h2><p class="no">${esc(result.no)}</p>${result.file ? '' : '<div class="note">案件已寫入總表，但檢修單檔案還沒產生。請管理者在「售服表單設定」的選單按「補產生缺少的檢修單」。</div>'}<h3 style="margin-top:20px">寫入「聯友檢修紀錄表_${result.data.date.slice(0, 4)}」的內容</h3><dl>${Object.entries(result.row).slice(0, 23).map(([h, v]) => `<div><dt>${h}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><h3 style="margin-top:24px">檢修單內容</h3><p class="mut">存檔時會填進公司的「新版設備檢修單」Word 格式。</p><div class="paper" id="paper"></div>`;
+    foot = btn('new', '離開，填寫下一張', undefined, 'main');
+  } else {
+    app.innerHTML = `<nav aria-label="步驟">${STEPS.map((s, i) => `<button type="button" data-a="go|${i + 1}" class="${step === i + 1 ? 'on' : ''}" ${step === i + 1 ? 'aria-current="step"' : ''}>${s}</button>`).join('')}</nav><h2>${STEPS[step - 1]}</h2>${errBox()}${pages[step]()}`;
+    foot = (step > 1 ? btn('go|' + (step - 1), '上一步') : btn('reset', '離開並清除')) + (step < 5 ? btn('next', '下一步', undefined, 'main') : btn('send', '送出', undefined, 'main'));
+  }
+  $('foot').innerHTML = foot ? `<div>${foot}</div>` : ''; $('foot').hidden = !foot;
+  if ($('paper')) paper(view === 'done' ? result.data : normalize(d), view === 'done' ? result.no : '送出後產生');
+  for (const k of ['sketch', 'sign']) if ($('pad-' + k)) pad(k);
+  if (key) { const e = $(key) || [...document.querySelectorAll('[data-a]')].find(b => b.dataset.a === key); if (e) e.focus({ preventScroll: true }); }
+  scrollTo(0, y);
+}
+const top0 = () => { draw(); scrollTo(0, 0); };
+function paper(data, no) {
+  const box = $('paper'), r = box.attachShadow({ mode: 'open' });
+  r.innerHTML = `<div style="box-sizing:border-box;width:760px;padding:16px;transform-origin:0 0;background:#fff">${reportHtml(data, no, LOGO)}</div>`;
+  const el = r.firstChild, fit = () => { const s = box.clientWidth / 760; el.style.transform = `scale(${s})`; box.style.height = el.offsetHeight * s + 'px'; };
+  fit(); r.querySelectorAll('img').forEach(i => i.onload = fit); addEventListener('resize', fit);
+}
+function loadImg(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }); }
+async function shrink(file, max) {
+  const url = URL.createObjectURL(file);
+  try { const i = await loadImg(url), s = Math.min(1, max / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.round(i.width * s); c.height = Math.round(i.height * s); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .8); }
+  finally { URL.revokeObjectURL(url); }
+}
+function pad(k) {
+  const c = $('pad-' + k), x = c.getContext('2d'); let on = false;
+  const white = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); };
+  white(); if (d[k]) loadImg(d[k]).then(i => x.drawImage(i, 0, 0));
+  const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.lineWidth = k === 'sign' ? 5 : 4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = k === 'sign' ? '#111' : '#b3261e'; const p = at(e); x.beginPath(); x.moveTo(...p); x.lineTo(...p); x.stroke(); };
+  c.onpointermove = e => { if (on) { x.lineTo(...at(e)); x.stroke(); } };
+  c.onpointerup = c.onpointercancel = () => { if (on) { on = false; set(k, c.toDataURL(k === 'sign' ? 'image/png' : 'image/jpeg', .85)); } };
+}
+let yes = null;
+function ask(text, fn) { $('dlgText').textContent = text; yes = fn; $('dlg').showModal(); }
+$('dlgYes').onclick = () => { $('dlg').close(); yes && yes(); }; $('dlgNo').onclick = () => $('dlg').close();
+
+function reset() { clearTimeout(timer); store.del('draft'); d = blank(); step = 1; view = 'form'; errs = []; signReset = false; result = null; pickStaff = !d.staff.length; top0(); }
+async function send() {
+  const data = normalize(d); errs = validate(data);
+  if (errs.length) { step = errs[0][0]; errs = errs.filter(e => e[0] === step); view = 'form'; return top0(); }
+  view = 'saving'; busy = ''; top0();
+  let r;
+  try { r = await call('save', data); } catch { r = { ok: false, error: '網路連線中斷，或系統沒有回應。' }; }
+  if (r.ok) { store.set('staff', data.staff); clearTimeout(timer); store.del('draft'); result = { no: r.no, file: r.file, data, row: caseValues(data, r.no) }; view = 'done'; return top0(); }
+  if (r.error === 'code') { view = 'code'; return draw('請重新輸入通行碼，表單內容會保留。'); }
+  busy = 'fail'; draw(r.error);
+}
+const acts = {
+  set: (p, v) => set(p, get(p) === v && p !== 'customer' && p !== 'brand' ? '' : v),
+  item: (base, i) => { const o = get(base + '.items'), x = o[i] || { on: false, sub: [], text: '' }; o[i] = { ...x, on: !x.on }; set(base + '.items', o); },
+  sub: (p, v) => { const s = get(p).sub; set(p + '.sub', s.includes(v) ? s.filter(a => a !== v) : [...s, v]); },
+  staff: v => { pickStaff = true; set('staff', d.staff.includes(v) ? d.staff.filter(a => a !== v) : [...d.staff, v]); },
+  staffok: () => { pickStaff = false; }, staffchg: () => { pickStaff = true; },
+  now: p => set(p, nowTime()),
+  addpart: () => set('parts', [...d.parts, { name: '', qty: '' }]),
+  delpart: i => set('parts', d.parts.length > 1 ? d.parts.filter((_, k) => k != i) : [{ name: '', qty: '' }]),
+  delpic: i => set('photos', d.photos.filter((_, k) => k != i)),
+  clear: k => set(k, ''),
+  nosign: () => { set('noSign', !d.noSign); if (d.noSign) set('sign', ''); }
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const [a, ...r] = b.dataset.a.split('|');
+  if (a === 'go') { step = +r[0]; errs = []; saveDraft(); return top0(); }
+  if (a === 'next') { errs = validate(normalize(d)).filter(x => x[0] === step); if (!errs.length) { step++; if (step > 1) pickStaff = false; } saveDraft(); return top0(); }
+  if (a === 'send') return send();
+  if (a === 'back') { view = 'form'; return top0(); }
+  if (a === 'new') return reset();
+  if (a === 'reset') return ask('要離開並清除這張表單嗎？填過的內容不會保留。', reset);
+  if (a === 'code') { store.set('code', $('code').value.trim()); b.disabled = true; return loadLists(); }
+  if (r.length > 2) r[1] = r.slice(1).join('|');
+  acts[a](...r); draw();
+});
+document.addEventListener('input', e => {
+  const p = e.target.dataset.p; if (!p) return;
+  set(p, e.target.value);
+  const s = $('sg-' + p); if (s) s.outerHTML = suggest(p, p === 'customer' ? lists.customers : lists.brands);
+  if ($('overnight')) $('overnight').textContent = overnight();
+});
+document.addEventListener('change', async e => {
+  const files = [...(e.target.files || [])]; if (!files.length) return;
+  try {
+    if (e.target.id === 'pics') { const add = []; for (const f of files.slice(0, MAX_PHOTOS - d.photos.length)) add.push(await shrink(f, 1400)); set('photos', [...d.photos, ...add]); }
+    if (e.target.id === 'bg') { const i = await loadImg(await shrink(files[0], 800)), c = document.createElement('canvas'); c.width = 800; c.height = 450; const x = c.getContext('2d'), s = Math.min(800 / i.width, 450 / i.height); x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 450); x.drawImage(i, (800 - i.width * s) / 2, (450 - i.height * s) / 2, i.width * s, i.height * s); set('sketch', c.toDataURL('image/jpeg', .85)); }
+    errs = [];
+  } catch { errs = [[step, '這個檔案無法讀取，請改用 JPG 或 PNG 圖片。']]; }
+  draw();
+});
+
+/* ---------- 開始 ---------- */
+$('logo').src = LOGO;
+const start = s => {
+  const v = s && s.d ? s : store.get('draft', null);
+  if (v && v.d && v.d.id) { d = { ...blank(), ...v.d }; step = v.step || 1; pickStaff = !d.staff.length; }
+  draw(); if (!DEMO) loadLists();
+};
+window.claude?.hot?.snapshot?.(() => ({ d, step }));
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>
